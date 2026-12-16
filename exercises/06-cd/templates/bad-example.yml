@@ -1,0 +1,23 @@
+# zizmor の練習用：わざと問題を入れたワークフローです。実際には使わないでください
+name: bad-example
+
+on:
+  pull_request_target:
+  issue_comment:
+    types: [created]
+
+permissions: write-all
+
+jobs:
+  greet:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@main
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - name: コメントを表示
+        run: echo "${{ github.event.comment.body }}"
+      - name: ビルド
+        env:
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+        run: make build

@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>設備点検記録</h1>
+<p>{{ name }} さんの記録　<a href="/logout">ログアウト</a></p>
+<form class="add" onsubmit="addRecord('{{ user }}'); return false;">
+  <input id="equipment" placeholder="設備名" required>
+  <input id="date" type="date" required>
+  <select id="result"><option>正常</option><option>要注意</option><option>異常</option></select>
+  <input id="note" placeholder="所見">
+  <button>登録</button>
+</form>
+<table>
+  <thead><tr><th>番号</th><th>設備</th><th>点検日</th><th>結果</th><th></th></tr></thead>
+  <tbody id="rows"></tbody>
+</table>
+<script src="/static/app.js"></script>
+<script>loadRecords("{{ user }}");</script>
+{% endblock %}

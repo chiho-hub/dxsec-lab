@@ -1,0 +1,16 @@
+{
+  "@context": "https://openvex.dev/ns/v0.2.0",
+  "@id": "https://example.invalid/vex/dxsec-lab-001",
+  "author": "みどり設備サービス 点検部の担当者",
+  "timestamp": "2026-12-09T00:00:00+09:00",
+  "version": 1,
+  "statements": [
+    {
+      "vulnerability": { "name": "CVE-2021-44228" },
+      "products": [ { "@id": "pkg:github/YOUR-NAME/dxsec-lab" } ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "log4j-core 2.14.1 の jar はイメージに含まれるが、アプリは Python で動き、イメージに Java の実行環境がないため、読み込まれない。確かめた方法：イメージの中に java コマンドがないこと、アプリのコードに jar を読む処理がないことを Codex と目で確かめた"
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>設備点検記録　ログイン</h1>
+{% if error %}<p class="err">{{ error }}</p>{% endif %}
+<form method="post">
+  <p>利用者名　<input name="username"></p>
+  <p>パスワード　<input name="password" type="password"></p>
+  <button>ログイン</button>
+</form>
+{% endblock %}

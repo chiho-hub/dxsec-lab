@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.env
+*.db
+sbom.cdx.json
+infra/out/
+infra/config.env
+infra/students.csv
+CHANGES.md
+infra/CHANGES.md

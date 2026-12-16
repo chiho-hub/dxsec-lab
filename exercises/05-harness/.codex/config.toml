@@ -1,0 +1,36 @@
+# 演習2のハーネス：Codex のプロジェクト単位の設定
+# プロジェクトを「信頼する」と読み込まれます（起動時に聞かれたら信頼を選んでください）
+
+# サンドボックス：作業用のフォルダの中だけ書き込める。.git と .codex は守られる
+sandbox_mode = "workspace-write"
+
+# サンドボックスの外に出る操作（ネットワークを使うコマンドなど）は、人に確認を求める
+approval_policy = "on-request"
+
+[sandbox_workspace_write]
+# サンドボックスの中のコマンドからは、外に通信させない
+network_access = false
+
+[shell_environment_policy]
+# コマンドに渡す環境変数を絞る（AWS の一時的な認証情報などを渡さない）
+inherit = "core"
+exclude = ["AWS_*", "GH_*", "GITHUB_*", "*TOKEN*", "*SECRET*", "*PASSWORD*"]
+
+# フック：ツールを使う前に、決まりに反していないかを確かめる
+[[hooks.PreToolUse]]
+matcher = "^(Bash|apply_patch)$"
+
+[[hooks.PreToolUse.hooks]]
+type = "command"
+command = '/usr/bin/python3 "$(git rev-parse --show-toplevel)/.codex/hooks/pre_tool_use.py"'
+timeout = 30
+statusMessage = "ハーネスの決まりを確かめています"
+
+# 作業の終わりに速い検査を動かし、失敗していれば続けさせる
+[[hooks.Stop]]
+
+[[hooks.Stop.hooks]]
+type = "command"
+command = '/usr/bin/python3 "$(git rev-parse --show-toplevel)/.codex/hooks/stop_check.py"'
+timeout = 300
+statusMessage = "作業の終わりの検査を動かしています"

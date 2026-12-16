@@ -1,0 +1,27 @@
+{% extends 'base.html' %}
+{% block title %}{{ '点検記録の編集' if record else '点検記録の登録' }} | 設備点検台帳{% endblock %}
+{% block content %}
+<a class="back" href="{{ url_for('detail', record_id=record.id) if record else url_for('index') }}">← {{ '記録の詳細' if record else '点検記録' }}</a>
+<h1>{{ '点検記録の編集' if record else '点検記録の登録' }}</h1>
+<form method="post" enctype="multipart/form-data" class="panel stack edit-form">
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  <label>設備名<input name="equipment" value="{{ values.equipment }}" maxlength="120" required></label>
+  <label>点検日<input type="date" name="inspected_on" value="{{ values.inspected_on }}" required></label>
+  <fieldset>
+    <legend>結果</legend>
+    <div class="choice-group">
+      {% for result in results %}
+      <label class="choice"><input type="radio" name="result" value="{{ result }}" {% if result == values.result %}checked{% endif %} required> <span class="badge result-{{ result }}">{{ result }}</span></label>
+      {% endfor %}
+    </div>
+  </fieldset>
+  <label>所見<textarea name="notes" rows="5" maxlength="3000">{{ values.notes }}</textarea></label>
+  <label>写真<input type="file" name="photo" accept="image/jpeg,image/png,image/webp" aria-describedby="photo-help"></label>
+  <small id="photo-help">JPEG・PNG・WebP、8 MB以下。{% if record and record.photo %} 新しい写真を選ぶと現在の写真を差し替えます。{% endif %}</small>
+  {% if record and record.photo %}<img class="preview" src="{{ url_for('photo', record_id=record.id) }}" alt="登録済みの点検写真">{% endif %}
+  <div class="actions">
+    <button class="button primary" type="submit">{{ '変更を保存' if record else '記録を登録' }}</button>
+    <a class="button" href="{{ url_for('detail', record_id=record.id) if record else url_for('index') }}">キャンセル</a>
+  </div>
+</form>
+{% endblock %}

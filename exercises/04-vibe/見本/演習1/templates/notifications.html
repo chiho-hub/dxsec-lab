@@ -1,0 +1,28 @@
+{% extends 'base.html' %}
+{% block title %}異常通知 | 設備点検台帳{% endblock %}
+{% block content %}
+<div class="heading">
+  <div>
+    <h1>異常通知</h1>
+    {% if not smtp_enabled %}<p class="muted">デモモードでは、通知メールの内容をここで確認できます。</p>{% endif %}
+  </div>
+</div>
+{% for row in rows %}
+<article class="panel notification">
+  <div class="heading">
+    <h2><a class="record-link" href="{{ url_for('detail', record_id=row.inspection_id) }}">{{ row.subject }}</a></h2>
+    <span class="badge {{ {'demo':'demo', 'pending':'result-要注意', 'sent':'result-正常'}[row.status] }}">{{ {'demo':'デモ', 'pending':'送信待ち', 'sent':'送信済み'}[row.status] }}</span>
+  </div>
+  <small>{{ row.created_at }} UTC</small>
+  <p class="notes">{{ row.body }}</p>
+  {% if row.status == 'pending' and smtp_enabled %}
+  <form method="post" action="{{ url_for('retry', notification_id=row.id) }}">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <button type="submit" class="button">再送する</button>
+  </form>
+  {% endif %}
+</article>
+{% else %}
+<div class="panel empty">異常通知はまだありません。</div>
+{% endfor %}
+{% endblock %}

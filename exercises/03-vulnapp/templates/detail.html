@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>点検記録　{{ r.id }}番</h1>
+<table>
+  <tr><th>設備</th><td>{{ r.equipment }}</td></tr>
+  <tr><th>点検日</th><td>{{ r.date }}</td></tr>
+  <tr><th>結果</th><td>{{ r.result }}</td></tr>
+  <tr><th>所見</th><td>{{ r.note }}</td></tr>
+  <tr><th>登録者</th><td>{{ owner_name }}</td></tr>
+</table>
+<p><a href="/">一覧に戻る</a></p>
+{% endblock %}

@@ -1,0 +1,7 @@
+# 演習の題材には、わざと鍵を書いたファイルがあるため、exercises/ は検査から外します（Betterleaks の設定。Gitleaks と同じ書き方です）
+[extend]
+useDefault = true
+
+[allowlist]
+description = "演習の題材"
+paths = ['''^exercises/''']

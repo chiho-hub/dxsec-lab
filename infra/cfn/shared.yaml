@@ -1,0 +1,182 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  DXとセキュリティ 演習環境（共通部分）
+  GitHub の OIDC の接続先、ECS の役割、受講者のグループ、予算の通知
+
+Parameters:
+  Prefix:
+    Type: String
+    Default: dxsec
+    AllowedPattern: "[a-z][a-z0-9-]{1,17}"
+  CreateOidcProvider:
+    Type: String
+    AllowedValues: ["true", "false"]
+    Default: "true"
+    Description: アカウントに GitHub の OIDC の接続先がまだなければ true
+  CreateBudget:
+    Type: String
+    AllowedValues: ["true", "false"]
+    Default: "true"
+    Description: 予算の通知を作らないときは false
+  BudgetEmail:
+    Type: String
+    Description: 予算の通知を受け取るメールアドレス
+  BudgetLimitUsd:
+    Type: Number
+    Default: 200
+
+Conditions:
+  MakeOidc: !Equals [!Ref CreateOidcProvider, "true"]
+  MakeBudget: !Equals [!Ref CreateBudget, "true"]
+
+Resources:
+  # アカウントに1つだけのものなので、スタックと一緒には消さない（90-teardown.sh が、ほかで使われていなければ消す）
+  GitHubOidcProvider:
+    Type: AWS::IAM::OIDCProvider
+    Condition: MakeOidc
+    DeletionPolicy: Retain
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList: [sts.amazonaws.com]
+
+  # ECS がイメージを取得し、ログを書き、秘密の値を読むための役割
+  TaskExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub ${Prefix}-task-execution
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: ecs-tasks.amazonaws.com }
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy
+      Policies:
+        - PolicyName: read-app-secrets
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: ssm:GetParameters
+                Resource: !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${Prefix}/*
+              - Effect: Allow
+                Action: kms:Decrypt
+                Resource: "*"
+                Condition:
+                  StringEquals:
+                    kms:ViaService: !Sub ssm.${AWS::Region}.amazonaws.com
+
+  # ECS Express Mode がロードバランサーなどを作るための役割
+  ExpressInfrastructureRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub ${Prefix}-express-infrastructure
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: ecs.amazonaws.com }
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AmazonECSInfrastructureRoleforExpressGatewayServices
+
+  Cluster:
+    Type: AWS::ECS::Cluster
+    Properties:
+      ClusterName: !Ref Prefix
+
+  # 受講者の IAM ユーザーが入るグループ
+  StudentGroup:
+    Type: AWS::IAM::Group
+    Properties:
+      GroupName: !Sub ${Prefix}-students
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/AWSCloud9User
+      Policies:
+        - PolicyName: student-limits
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              # 環境は講師が作る。受講者が新しく作ることは認めない（費用を抑えるため）
+              - Effect: Deny
+                Action:
+                  - cloud9:CreateEnvironmentEC2
+                  - cloud9:CreateEnvironmentSSH
+                  - cloud9:CreateEnvironmentMembership
+                Resource: "*"
+              - Effect: Allow
+                Action:
+                  - iam:ChangePassword
+                  - iam:GetUser
+                Resource: !Sub arn:aws:iam::${AWS::AccountId}:user/${!aws:username}
+              - Effect: Allow
+                Action: iam:GetAccountPasswordPolicy
+                Resource: "*"
+              # 自分の配置先と検査の結果を見るための読み取り
+              - Effect: Allow
+                Action:
+                  - ecr:DescribeRepositories
+                  - ecr:DescribeImages
+                  - ecr:DescribeImageScanFindings
+                  - ecr:ListImages
+                  - ecs:Describe*
+                  - ecs:List*
+                  - logs:DescribeLogGroups
+                  - inspector2:ListFindings
+                  - inspector2:ListCoverage
+                  - inspector2:GetFindingsReportStatus
+                  - securityhub:Get*
+                  - securityhub:List*
+                  - securityhub:Describe*
+                Resource: "*"
+              # ログの中身は、演習の ECS のサービスの分だけ
+              - Effect: Allow
+                Action:
+                  - logs:DescribeLogStreams
+                  - logs:GetLogEvents
+                  - logs:FilterLogEvents
+                Resource: !Sub arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/ecs/${Prefix}/*
+
+  MonthlyBudget:
+    Type: AWS::Budgets::Budget
+    Condition: MakeBudget
+    Properties:
+      Budget:
+        BudgetName: !Sub ${Prefix}-monthly
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit:
+          Amount: !Ref BudgetLimitUsd
+          Unit: USD
+      NotificationsWithSubscribers:
+        - Notification:
+            NotificationType: ACTUAL
+            ComparisonOperator: GREATER_THAN
+            Threshold: 50
+          Subscribers: [{ SubscriptionType: EMAIL, Address: !Ref BudgetEmail }]
+        - Notification:
+            NotificationType: ACTUAL
+            ComparisonOperator: GREATER_THAN
+            Threshold: 80
+          Subscribers: [{ SubscriptionType: EMAIL, Address: !Ref BudgetEmail }]
+        - Notification:
+            NotificationType: FORECASTED
+            ComparisonOperator: GREATER_THAN
+            Threshold: 100
+          Subscribers: [{ SubscriptionType: EMAIL, Address: !Ref BudgetEmail }]
+
+Outputs:
+  TaskExecutionRoleArn:
+    Value: !GetAtt TaskExecutionRole.Arn
+  ExpressInfrastructureRoleArn:
+    Value: !GetAtt ExpressInfrastructureRole.Arn
+  ClusterName:
+    Value: !Ref Cluster
+  StudentGroupName:
+    Value: !Ref StudentGroup
+  OidcProviderArn:
+    Value: !If
+      - MakeOidc
+      - !GetAtt GitHubOidcProvider.Arn
+      - !Sub arn:aws:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com

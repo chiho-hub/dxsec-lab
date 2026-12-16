@@ -1,0 +1,69 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2026-12-10T00:00:00+09:00",
+    "component": {
+      "type": "application",
+      "name": "点検記録アプリ（練習用）",
+      "version": "0.1"
+    },
+    "supplier": {
+      "name": "みどり設備サービス株式会社（架空）"
+    }
+  },
+  "components": [
+    {
+      "type": "library",
+      "name": "flask",
+      "version": "2.2.2",
+      "purl": "pkg:pypi/flask@2.2.2"
+    },
+    {
+      "type": "library",
+      "name": "jinja2",
+      "version": "3.1.2",
+      "purl": "pkg:pypi/jinja2@3.1.2"
+    },
+    {
+      "type": "library",
+      "name": "werkzeug",
+      "version": "2.2.2",
+      "purl": "pkg:pypi/werkzeug@2.2.2"
+    },
+    {
+      "type": "library",
+      "name": "pillow",
+      "version": "9.0.0",
+      "purl": "pkg:pypi/pillow@9.0.0"
+    },
+    {
+      "type": "library",
+      "name": "requests",
+      "version": "2.28.1",
+      "purl": "pkg:pypi/requests@2.28.1"
+    },
+    {
+      "type": "library",
+      "name": "log4j-core",
+      "version": "2.14.1",
+      "group": "org.apache.logging.log4j",
+      "purl": "pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1"
+    },
+    {
+      "type": "library",
+      "name": "snakeyaml",
+      "version": "1.33",
+      "group": "org.yaml",
+      "purl": "pkg:maven/org.yaml/snakeyaml@1.33"
+    },
+    {
+      "type": "library",
+      "name": "spring-boot",
+      "version": "2.6.3",
+      "group": "org.springframework.boot",
+      "purl": "pkg:maven/org.springframework.boot/spring-boot@2.6.3"
+    }
+  ]
+}

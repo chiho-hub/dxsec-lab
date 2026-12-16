@@ -1,0 +1,127 @@
+# 演習3：CD のワークフロー（.github/workflows/deploy.yml に置きます）
+#   1. イメージを作って ECR に置き、Amazon Inspector の検査を待つ
+#   2. ステージングに配置して、動くことを確かめる
+#   3. 承認（production の環境の Required reviewers）を待ってから、同じイメージを本番に配置する
+# 第7コマ（演習4）では、try/ で始まるブランチを push して、ステージングだけに出します。
+#   本番に出るのは main だけです。try/ のブランチでは、検査で重大な脆弱性が見つかっても止めずに記録し、
+#   ステージングで「本当に届くか」を確かめる材料にします
+# 値は GitHub の Settings → Secrets and variables → Actions → Variables に、受講者カードのとおりに登録します
+name: deploy
+
+on:
+  push:
+    branches: [main, "try/**"]
+    paths: ["app/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ${{ vars.AWS_REGION }}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    environment: staging
+    permissions:
+      contents: read
+      id-token: write # OIDC で AWS の一時的な認証情報を受け取るため
+    outputs:
+      image: ${{ steps.push.outputs.image }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: AWS に OIDC で接続（鍵は置かない）
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: イメージを作って ECR に置く
+        id: push
+        env:
+          REPO_URI: ${{ vars.ECR_REPOSITORY_URI }}
+          TAG: ${{ github.sha }}
+        run: |
+          aws ecr get-login-password | docker login --username AWS --password-stdin "${REPO_URI%%/*}"
+          docker build -t "$REPO_URI:$TAG" app
+          docker push "$REPO_URI:$TAG"
+          digest=$(aws ecr describe-images --repository-name "${REPO_URI##*/}" --image-ids imageTag="$TAG" \
+                   --query 'imageDetails[0].imageDigest' --output text)
+          echo "image=$REPO_URI@$digest" >> "$GITHUB_OUTPUT"
+
+      - name: Amazon Inspector の検査を待ち、重大な脆弱性があれば止める
+        if: vars.INSPECTOR_SCAN != 'false' # Inspector を使わないときは、変数を false にして飛ばす
+        env:
+          REPO_URI: ${{ vars.ECR_REPOSITORY_URI }}
+          TAG: ${{ github.sha }}
+        run: |
+          repo="${REPO_URI##*/}"
+          for _ in $(seq 1 30); do
+            status=$(aws ecr describe-image-scan-findings --repository-name "$repo" --image-id imageTag="$TAG" \
+                     --query 'imageScanStatus.status' --output text 2>/dev/null || echo PENDING)
+            echo "検査の状態：$status"
+            case "$status" in COMPLETE|ACTIVE) break;; FAILED|UNSUPPORTED_IMAGE) exit 1;; esac
+            sleep 10
+          done
+          critical=$(aws ecr describe-image-scan-findings --repository-name "$repo" --image-id imageTag="$TAG" \
+                     --query 'imageScanFindings.findingSeverityCounts.CRITICAL' --output text)
+          echo "CRITICAL の件数：$critical"
+          if [ "$critical" != "None" ] && [ "$critical" -gt 0 ]; then
+            if [ "$GITHUB_REF" = "refs/heads/main" ]; then
+              echo "重大な脆弱性があるため、配置を止めます"; exit 1
+            fi
+            echo "::warning::重大な脆弱性があります。try/ のブランチのため、ステージングだけに出して調べます（本番には出ません）"
+          fi
+
+  staging:
+    needs: build
+    runs-on: ubuntu-24.04
+    environment: staging
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - name: ステージングに配置して確かめる
+        env:
+          IMAGE: ${{ needs.build.outputs.image }}
+          SERVICE_ARN: ${{ vars.STG_SERVICE_ARN }}
+          SECRET_ARN: ${{ vars.SECRET_KEY_PARAM_ARN }}
+        run: ./.github/scripts/deploy-express.sh
+
+  production:
+    needs: [build, staging]
+    if: github.ref == 'refs/heads/main' # 本番に出るのは main だけ
+    runs-on: ubuntu-24.04
+    environment: production # Required reviewers の承認を待つ
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - name: ステージングと同じイメージを本番に配置する
+        env:
+          IMAGE: ${{ needs.build.outputs.image }}
+          SERVICE_ARN: ${{ vars.PROD_SERVICE_ARN }}
+          SECRET_ARN: ${{ vars.SECRET_KEY_PARAM_ARN }}
+        run: ./.github/scripts/deploy-express.sh

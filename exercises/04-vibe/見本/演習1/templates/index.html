@@ -1,0 +1,41 @@
+{% extends 'base.html' %}
+{% block title %}点検記録 | 設備点検台帳{% endblock %}
+{% block content %}
+<div class="heading">
+  <div>
+    <h1>点検記録</h1>
+    <p class="muted">{{ 'すべての担当者の点検記録' if g.user.role == 'admin' else '自分が登録した点検記録' }}</p>
+  </div>
+  {% if g.user.role == 'inspector' %}<a class="button primary" href="{{ url_for('edit') }}">＋ 新規登録</a>{% endif %}
+</div>
+<section class="panel records" aria-label="記録一覧">
+  <form class="search" method="get" action="{{ url_for('index') }}">
+    <label for="q">設備名</label>
+    <div class="search-controls">
+      <input type="search" id="q" name="q" value="{{ query }}" placeholder="設備名を入力">
+      <button class="button" type="submit">検索</button>
+      {% if query %}<a class="clear" href="{{ url_for('index') }}">クリア</a>{% endif %}
+    </div>
+  </form>
+  {% if records %}
+  <div class="table-overflow">
+    <table>
+      <thead><tr><th>設備名</th><th>点検日</th><th>結果</th>{% if g.user.role == 'admin' %}<th>担当者</th>{% endif %}<th>写真</th></tr></thead>
+      <tbody>
+        {% for record in records %}
+        <tr>
+          <td><a class="record-link" href="{{ url_for('detail', record_id=record.id) }}">{{ record.equipment }}</a></td>
+          <td>{{ record.inspected_on }}</td>
+          <td><span class="badge result-{{ record.result }}">{{ record.result }}</span></td>
+          {% if g.user.role == 'admin' %}<td>{{ record.owner }}</td>{% endif %}
+          <td>{{ 'あり' if record.has_photo else '—' }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty">{{ '該当する設備の記録はありません。' if query else '点検記録はまだありません。' }}</div>
+  {% endif %}
+</section>
+{% endblock %}

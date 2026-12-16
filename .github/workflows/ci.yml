@@ -1,0 +1,28 @@
+# 第1コマ：簡単なCIのハンズオン
+# プルリクエストが出されると、判定のテストが自動で動きます
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: コードを取り出す
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Python を用意する
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: テストの道具を入れる
+        run: pip install pytest==8.4.2
+      - name: テストを実行
+        run: python -m pytest -v tests

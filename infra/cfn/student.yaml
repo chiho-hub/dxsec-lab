@@ -1,0 +1,118 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  DXとセキュリティ 演習環境（受講者ごと）
+  イメージの置き場所（ECR）と、GitHub Actions が OIDC で使う配置の役割
+
+Parameters:
+  Prefix:
+    Type: String
+  StudentId:
+    Type: String
+    AllowedPattern: "[a-z][a-z0-9]{1,7}"
+  GitHubUser:
+    Type: String
+  RepoName:
+    Type: String
+    Default: dxsec-lab
+  # GitHub のユーザーとリポジトリの数字の id（OIDC の sub が「repo:名前@id/リポジトリ@id:…」の形で届く場合のため）
+  GitHubUserId:
+    Type: String
+    AllowedPattern: "[0-9]+"
+  RepoId:
+    Type: String
+    AllowedPattern: "[0-9]+"
+  OidcProviderArn:
+    Type: String
+  TaskExecutionRoleArn:
+    Type: String
+  ExpressInfrastructureRoleArn:
+    Type: String
+  StgServiceArn:
+    Type: String
+  ProdServiceArn:
+    Type: String
+
+Resources:
+  Repository:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: !Sub ${Prefix}-${StudentId}
+      ImageTagMutability: IMMUTABLE
+      EmptyOnDelete: true
+      LifecyclePolicy:
+        LifecyclePolicyText: |
+          {"rules":[{"rulePriority":1,"description":"新しい10個だけ残す",
+            "selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":10},
+            "action":{"type":"expire"}}]}
+      Tags:
+        - { Key: dxsec-student, Value: !Ref StudentId }
+
+  # GitHub Actions が OIDC で引き受ける役割
+  # 自分のリポジトリの staging と production の環境のジョブだけが使える
+  DeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub ${Prefix}-${StudentId}-deploy
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Federated: !Ref OidcProviderArn }
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub:
+                  - !Sub repo:${GitHubUser}/${RepoName}:environment:staging
+                  - !Sub repo:${GitHubUser}/${RepoName}:environment:production
+                  # 新しい形式（名前の変更や作り直しで別のリポジトリと取り違えないよう、id を含む）
+                  - !Sub repo:${GitHubUser}@${GitHubUserId}/${RepoName}@${RepoId}:environment:staging
+                  - !Sub repo:${GitHubUser}@${GitHubUserId}/${RepoName}@${RepoId}:environment:production
+      Policies:
+        - PolicyName: deploy
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: ecr:GetAuthorizationToken
+                Resource: "*"
+              - Effect: Allow
+                Action:
+                  - ecr:BatchCheckLayerAvailability
+                  - ecr:BatchGetImage
+                  - ecr:CompleteLayerUpload
+                  - ecr:DescribeImages
+                  - ecr:DescribeImageScanFindings
+                  - ecr:InitiateLayerUpload
+                  - ecr:PutImage
+                  - ecr:UploadLayerPart
+                Resource: !GetAtt Repository.Arn
+              - Effect: Allow
+                Action:
+                  - ecs:UpdateExpressGatewayService
+                  - ecs:DescribeExpressGatewayService
+                  - ecs:DescribeServices
+                Resource:
+                  - !Ref StgServiceArn
+                  - !Ref ProdServiceArn
+              # Express Mode の更新で、タスク定義の登録が行われる場合のため
+              - Effect: Allow
+                Action:
+                  - ecs:RegisterTaskDefinition
+                  - ecs:DescribeTaskDefinition
+                Resource: "*"
+              - Effect: Allow
+                Action: iam:PassRole
+                Resource:
+                  - !Ref TaskExecutionRoleArn
+                  - !Ref ExpressInfrastructureRoleArn
+              - Effect: Allow
+                Action: inspector2:ListFindings
+                Resource: "*"
+
+Outputs:
+  RepositoryUri:
+    Value: !GetAtt Repository.RepositoryUri
+  DeployRoleArn:
+    Value: !GetAtt DeployRole.Arn

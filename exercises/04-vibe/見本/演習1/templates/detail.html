@@ -1,0 +1,31 @@
+{% extends 'base.html' %}
+{% block title %}{{ record.equipment }} | 設備点検台帳{% endblock %}
+{% block content %}
+<a class="back" href="{{ url_for('index') }}">← 点検記録</a>
+<div class="heading">
+  <h1>{{ record.equipment }}</h1>
+  {% if g.user.role == 'inspector' %}
+  <a class="button primary" href="{{ url_for('edit', record_id=record.id) }}">記録を編集</a>
+  {% else %}
+  <form method="post" action="{{ url_for('delete', record_id=record.id) }}" onsubmit="return confirm('この点検記録を削除しますか？')">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <button type="submit" class="button danger">記録を削除</button>
+  </form>
+  {% endif %}
+</div>
+<section class="panel detail">
+  <dl class="metadata">
+    <div><dt>点検日</dt><dd>{{ record.inspected_on }}</dd></div>
+    <div><dt>結果</dt><dd><span class="badge result-{{ record.result }}">{{ record.result }}</span></dd></div>
+    <div><dt>担当者</dt><dd>{{ record.owner }}</dd></div>
+  </dl>
+  <h2>所見</h2>
+  <p class="notes">{{ record.notes or '所見の記載はありません。' }}</p>
+  <h2>写真</h2>
+  {% if record.photo %}
+  <img class="inspection-photo" src="{{ url_for('photo', record_id=record.id) }}" alt="{{ record.equipment }}の点検写真">
+  {% else %}
+  <p class="muted">写真は登録されていません。</p>
+  {% endif %}
+</section>
+{% endblock %}
