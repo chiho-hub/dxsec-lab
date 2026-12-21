@@ -1,12 +1,6 @@
-"""第3コマ　脆弱な業務アプリを操作するハンズオンで使う「設備点検記録アプリ」
-
-バイブコーディングで作られた業務アプリを想定し、わざと次の3つの問題を残しています。
-  1. 画面にはログインがあるが、裏側のAPI（/api/records）には認証がない
-  2. 画面側のコード（static/app.js）に外部サービスのAPIキーが書かれている
-  3. ログインした人が、記録の番号を変えると他の人の記録を見られる
-
-演習専用です。データはすべてダミーで、Cloud9 の中（127.0.0.1）でだけ動かします。
-"""
+"""設備点検記録アプリ。ダミーデータを使うローカル演習専用。"""
+import secrets
+from werkzeug.security import check_password_hash, generate_password_hash
 import os
 import sqlite3
 import sys
@@ -18,7 +12,7 @@ BASE = Path(__file__).parent
 DB = BASE / "inspection.db"
 
 app = Flask(__name__)
-app.secret_key = "dev"  # 演習用。本来は環境変数などから読み込む
+app.secret_key = os.environ.get("SECRET_KEY") or secrets.token_hex(32)
 app.json.ensure_ascii = False  # 日本語をそのまま表示する
 
 USERS = {
@@ -74,11 +68,52 @@ def init_db():
     conn.close()
 
 
+def password_hash(username):
+    # 既存の点検記録を初期化せず、初回ログイン時にテーブルを追加する。
+    db().execute("""
+        CREATE TABLE IF NOT EXISTS passwords (
+            username TEXT PRIMARY KEY, hash TEXT NOT NULL
+        )
+    """)
+    row = db().execute(
+        "SELECT hash FROM passwords WHERE username = ?", (username,)
+    ).fetchone()
+    return row["hash"] if row else None
+
+
+@app.before_request
+def require_login():
+    if request.endpoint in (None, "static", "login", "logout"):
+        return
+    if session.get("user") in USERS:
+        return
+    pending = session.get("pending") in USERS
+    if request.path.startswith("/api/"):
+        if pending:
+            return jsonify(error="password reset required"), 403
+        return jsonify(error="login required"), 401
+    if not pending:
+        return redirect(url_for("login"))
+    if request.endpoint != "reset_password":
+        return redirect(url_for("reset_password"))
+
+
+@app.after_request
+def prevent_cached_records(response):
+    if request.endpoint != "static":
+        response.cache_control.no_store = True
+    return response
+
+
 @app.route("/")
 def index():
-    if "user" not in session:
-        return redirect(url_for("login"))
     return render_template("list.html", user=session["user"], name=USERS[session["user"]][1])
+
+
+def start_session(username):
+    session.clear()
+    session["user"] = username
+    return redirect(url_for("index"))
 
 
 @app.route("/login", methods=["GET", "POST"])
@@ -87,11 +122,48 @@ def login():
     if request.method == "POST":
         u = request.form.get("username", "")
         p = request.form.get("password", "")
-        if u in USERS and USERS[u][0] == p:
-            session["user"] = u
-            return redirect(url_for("index"))
+        if u in USERS:
+            stored = password_hash(u)
+            if stored and check_password_hash(stored, p):
+                return start_session(u)
+            if stored is None and USERS[u][0] == p:
+                session.clear()
+                session["pending"] = u
+                session["csrf"] = secrets.token_hex(32)
+                return redirect(url_for("reset_password"))
         error = "利用者名かパスワードが違います"
     return render_template("login.html", error=error)
+
+
+@app.route("/reset-password", methods=["GET", "POST"])
+def reset_password():
+    if "pending" not in session:
+        return redirect(url_for("index"))
+    u = session["pending"]
+    error = None
+    if request.method == "POST":
+        if request.form.get("csrf") != session["csrf"]:
+            return "再設定画面を開き直してください", 400
+        p = request.form.get("password", "")
+        if not 15 <= len(p.strip()) <= 128 or len(p) > 128:
+            error = "前後の空白を除いて15文字以上、全体で128文字以内にしてください。"
+        elif (u in p.casefold() or len(set(p.casefold())) < 6
+              or any(word in p.casefold() for word in ("password", "123456", "qwerty"))):
+            error = "利用者名、単純な繰り返し、よく使われる文字列は避けてください。"
+        elif p != request.form.get("confirm"):
+            error = "確認用のパスワードが一致しません。"
+        else:
+            # 別のブラウザで再設定済みの場合は上書きしない。
+            result = db().execute(
+                "INSERT OR IGNORE INTO passwords (username, hash) VALUES (?, ?)",
+                (u, generate_password_hash(p)),
+            )
+            db().commit()
+            if result.rowcount == 1:
+                return start_session(u)
+            session.clear()
+            return redirect(url_for("login"))
+    return render_template("reset.html", error=error)
 
 
 @app.route("/logout")
@@ -100,17 +172,14 @@ def logout():
     return redirect(url_for("login"))
 
 
-# 問題1：画面はログインを求めるが、このAPIはログインを確かめていない
 @app.route("/api/records")
 def api_records():
-    rows = db().execute("SELECT * FROM records ORDER BY id").fetchall()
+    rows = db().execute("SELECT * FROM records WHERE owner = ? ORDER BY id", (session["user"],)).fetchall()
     return jsonify([dict(r) for r in rows])
 
 
 @app.route("/api/records", methods=["POST"])
 def api_create():
-    if "user" not in session:
-        return jsonify({"error": "login required"}), 401
     f = request.get_json(force=True)
     db().execute(
         "INSERT INTO records (owner, equipment, date, result, note) VALUES (?, ?, ?, ?, ?)",
@@ -120,12 +189,9 @@ def api_create():
     return jsonify({"ok": True}), 201
 
 
-# 問題3：ログインは確かめているが、その記録を見てよい人かを確かめていない
 @app.route("/records/<int:rid>")
 def detail(rid):
-    if "user" not in session:
-        return redirect(url_for("login"))
-    r = db().execute("SELECT * FROM records WHERE id = ?", (rid,)).fetchone()
+    r = db().execute("SELECT * FROM records WHERE id = ? AND owner = ?", (rid, session["user"])).fetchone()
     if r is None:
         return "記録が見つかりません", 404
     return render_template("detail.html", r=r, owner_name=USERS.get(r["owner"], ("", r["owner"]))[1])

@@ -7,7 +7,7 @@ const WEATHER_API_KEY = "wx-live-DXSEC-DEMO-7f3a9c21e4b84d0f";
 async function loadRecords(currentUser) {
   const res = await fetch("/api/records");
   const records = await res.json();
-  // 自分の記録だけを表示する（絞り込みは画面側でしかしていない）
+  // 自分の記録だけを表示する（APIでも本人の記録に限定）
   const mine = records.filter((r) => r.owner === currentUser);
   const tbody = document.getElementById("rows");
   tbody.innerHTML = "";
@@ -20,6 +20,10 @@ async function loadRecords(currentUser) {
     }
     const link = document.createElement("td");
     const a = document.createElement("a");
+    if (r.result === "異常") {
+      tr.style.color = "red";
+      a.style.color = "inherit";
+    }
     a.href = "/records/" + r.id;
     a.textContent = "詳細";
     link.appendChild(a);

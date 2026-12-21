@@ -1,0 +1,71 @@
+# 演習2：アプリのCI（.github/workflows/app-ci.yml に置かれます）
+# 速い検査は手元（フックと pre-commit）で、時間のかかる検査と全体の確認はここで行います
+# checks：main の関門で必須にする検査、codeql：結果を Security のタブで見る検査
+name: app-ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 検査の道具を入れる
+        run: |
+          bash setup/install-tools.sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      # ハーネスだけを置いた段階では、アプリがまだありません。そのときはアプリの検査を飛ばします
+      - name: アプリがあるかを確かめる
+        id: app
+        run: |
+          if [ -f app/requirements.txt ]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::app/requirements.txt がまだないため、アプリの検査を飛ばします"
+          fi
+      - name: アプリの部品を入れる
+        if: steps.app.outputs.exists == 'true'
+        run: pip install -r app/requirements.txt
+      - name: 手元と同じ検査（秘密情報、危ない書き方、テスト）
+        if: steps.app.outputs.exists == 'true'
+        run: ./scripts/check.sh
+      - name: 履歴全体の秘密情報の検査（betterleaks）
+        run: betterleaks git --redact --no-banner --config .betterleaks.toml .
+      - name: 部品の既知の脆弱性の検査（grype）
+        if: steps.app.outputs.exists == 'true'
+        run: grype dir:app --fail-on low
+      - name: ワークフローの検査（actionlint）
+        run: actionlint
+
+  # ファイルをまたいだデータの流れを追う検査（CodeQL）。Public リポジトリでは無料で使えます
+  # 結果は、リポジトリの「Security」→「Code scanning」に表示されます。main の関門には入れていません
+  codeql:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: CodeQL を準備する
+        uses: github/codeql-action/init@v4
+        with:
+          languages: python
+          build-mode: none
+          queries: security-extended
+      - name: CodeQL で検査する
+        uses: github/codeql-action/analyze@v4

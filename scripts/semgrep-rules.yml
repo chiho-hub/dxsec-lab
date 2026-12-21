@@ -1,0 +1,42 @@
+# 演習用の semgrep のルール（ネットワークを使わずに動くよう、手元に置いています）
+rules:
+  - id: flask-debug-true
+    languages: [python]
+    severity: ERROR
+    message: debug=True で起動しています。本番で動くとコードの実行を許すおそれがあります
+    pattern: $APP.run(..., debug=True, ...)
+
+  - id: flask-hardcoded-secret-key
+    languages: [python]
+    severity: ERROR
+    message: SECRET_KEY がコードに書かれています。環境変数から読み込んでください
+    pattern-either:
+      - pattern: $APP.secret_key = "..."
+      - pattern: $APP.config["SECRET_KEY"] = "..."
+
+  - id: hardcoded-password
+    languages: [python]
+    severity: ERROR
+    message: パスワードがコードに書かれています。環境変数から読み込んでください
+    patterns:
+      - pattern: $VAR = "..."
+      - metavariable-regex:
+          metavariable: $VAR
+          regex: (?i).*(password|passwd|pwd|secret|api_?key|token).*
+      - pattern-not: $VAR = ""
+
+  - id: sql-string-building
+    languages: [python]
+    severity: ERROR
+    message: SQL を文字列の組み立てで作っています。プレースホルダー（?）を使ってください
+    pattern-either:
+      - pattern: $DB.execute(f"...", ...)
+      - pattern: $DB.execute("..." % $X, ...)
+      - pattern: $DB.execute("..." + $X, ...)
+      - pattern: $DB.execute("...".format(...), ...)
+
+  - id: subprocess-shell-true
+    languages: [python]
+    severity: ERROR
+    message: shell=True でコマンドを実行しています
+    pattern: subprocess.$F(..., shell=True, ...)
