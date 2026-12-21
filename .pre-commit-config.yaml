@@ -1,0 +1,15 @@
+# コミットの前に動く検査（演習2）
+# 道具は setup/install-tools.sh で入れたものを使います
+repos:
+  - repo: local
+    hooks:
+      - id: betterleaks
+        name: 秘密情報の検査（betterleaks）
+        entry: betterleaks git --pre-commit --staged --redact --no-banner --config .betterleaks.toml
+        language: system
+        pass_filenames: false
+      - id: semgrep
+        name: 危ない書き方の検査（semgrep）
+        entry: semgrep scan --quiet --error --metrics=off --config scripts/semgrep-rules.yml
+        language: system
+        types: [python]

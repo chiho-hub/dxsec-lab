@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>パスワードの再設定</h1>
+<p>{{ session.pending }} さん、記録を開く前に初期パスワードを変更してください。</p>
+<p>15〜128文字で、無関係な単語をいくつか組み合わせるか、パスワード管理アプリで生成してください。</p>
+<p>6種類以上の文字を使い、利用者名や「123456」「password」「qwerty」は避けてください。大文字と小文字は同じ種類として数えます。</p>
+{% if error %}<p role="alert" class="err">{{ error }}</p>{% endif %}
+<form method="post">
+  <input type="hidden" name="csrf" value="{{ session.csrf }}">
+  <p><label>新しいパスワード　<input type="password" name="password" autocomplete="new-password" required></label></p>
+  <p><label>もう一度入力　　　<input type="password" name="confirm" autocomplete="new-password" required></label></p>
+  <button>変更して記録を開く</button>　<a href="/logout">ログアウト</a>
+</form>
+{% endblock %}
