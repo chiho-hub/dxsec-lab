@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>設備点検台帳</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6f8;color:#183044;font:16px/1.65 system-ui,sans-serif}
+header{background:#123148;color:white}nav,main{width:min(940px,92%);margin:auto}
+nav,.bar,form.search{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+nav{min-height:72px;padding:10px 0}nav strong{margin-right:auto;font-size:19px}
+nav b{color:#6fe0c8;border:2px solid;border-radius:7px;padding:0 5px;margin-right:9px}
+main{padding:36px 0}section,.row{background:white;border:1px solid #dae3ea;border-radius:14px;padding:clamp(16px,4vw,34px);margin:16px auto}
+.login{max-width:420px;margin:8vh auto}h1{font-size:26px;margin:0 auto 0 0}h2{font-size:20px;overflow-wrap:anywhere}
+a{color:#066c67;text-decoration:none}button,.btn,input,select,textarea{font:inherit;border-radius:8px;padding:10px 14px}
+button,.btn{background:#08756d;color:white;cursor:pointer;border:none;font-weight:600}
+button:hover,.btn:hover{background:#075751}nav button{background:transparent;border:1px solid #7891a2;font-size:14px;padding:5px 10px}
+input,select,textarea{width:100%;background:white;border:1px solid #adbdca;color:inherit;margin-top:5px}
+label{display:block;font-weight:600;margin:18px 0}small,.muted{color:#566c7e;font-weight:400}
+.search{margin:24px 0}.search input{flex:1;min-width:140px;margin:0}
+.row{display:flex;align-items:center;gap:14px;margin:10px 0;padding:18px;color:inherit}
+.row:hover{border-color:#08756d}.grow{flex:1;overflow-wrap:anywhere}
+.tag{border-radius:20px;padding:4px 12px;font-size:14px;font-weight:bold;background:#dff5eb;color:#126449}
+.要注意{background:#fff0cd;color:#865000}.異常{background:#ffe5e5;color:#a32232}
+.notice{padding:12px 16px;background:#dcf3ef;border-radius:8px}
+img{display:block;max-width:100%;max-height:65vh;border-radius:9px;margin:18px 0}
+.notes{white-space:pre-wrap;overflow-wrap:anywhere}summary{cursor:pointer;color:#ac2737}.danger{background:#af2938}
+</style>
+{% macro csrf() %}<input type="hidden" name="csrf" value="{{ session.csrf }}">{% endmacro %}
+<header><nav><strong><b>✓</b>設備点検台帳</strong>
+{% if g.user %}{{ g.user }}<form method="post" action="/logout">{{ csrf() }}<button>ログアウト</button></form>{% endif %}
+</nav></header>
+<main>
+{% for message in get_flashed_messages() %}<p class="notice">{{ message }}</p>{% endfor %}
+{% if page == 'login' %}
+<section class="login"><h1>ログイン</h1>
+<form method="post">{{ csrf() }}
+<label>ユーザー名<input name="username" autocomplete="username" required autofocus></label>
+<label>パスワード<input type="password" name="password" autocomplete="current-password" required></label>
+<button style="width:100%">ログイン</button></form></section>
+{% elif page == 'list' %}
+<div class="bar"><h1>{{ 'すべての点検記録' if g.admin else '自分の点検記録' }}</h1>
+{% if not g.admin %}<a class="btn" href="/records/new">＋ 点検を登録</a>{% endif %}</div>
+<form class="search"><input type="search" name="q" aria-label="設備名" placeholder="設備名で検索" value="{{ q }}"><button>検索</button>{% if q %}<a href="/">解除</a>{% endif %}</form>
+<small>{{ rows|length }} 件　点検日の新しい順</small>
+{% for item in rows %}
+<a class="row" href="/records/{{ item.id }}"><div class="grow"><strong>{{ item.equipment }}</strong><br>
+<small>{{ item.inspected }}　{{ item.owner }}{% if item.has_photo %}　写真あり{% endif %}</small>
+{% if item.notification %}<br><small>{{ item.notification }}</small>{% endif %}</div>
+<span class="tag {{ item.result }}">{{ item.result }}</span>›</a>
+{% else %}<section>{{ '該当する設備がありません。' if q else '点検記録はまだありません。' }}</section>{% endfor %}
+{% else %}
+<a href="/">‹ 一覧に戻る</a>
+<section>
+{% if page == 'form' %}
+<h1>点検記録の{{ '修正' if r.id else '登録' }}</h1>
+<form method="post" enctype="multipart/form-data">{{ csrf() }}
+<label>設備名<input required name="equipment" maxlength="100" value="{{ r.equipment }}"></label>
+<label>点検日<input required type="date" name="inspected" value="{{ r.inspected }}"></label>
+<label>結果<select required name="result"><option value="">選択してください</option>
+{% for result in results %}<option {{ 'selected' if r.result == result }}>{{ result }}</option>{% endfor %}</select></label>
+<label>所見<textarea rows="4" maxlength="5000" name="notes">{{ r.notes }}</textarea></label>
+<label>写真 <small>任意・JPEG / PNG / WebP・2MBまで</small>
+{% if r.photo %}<img src="/records/{{ r.id }}/photo" alt="現在の写真"><small>変更する場合のみ選択してください</small>{% endif %}
+<input type="file" accept=".jpg,.jpeg,.png,.webp" name="photo"></label>
+<button>保存する</button></form>
+{% else %}
+<div class="bar"><h2 class="grow">{{ r.equipment }}</h2><span class="tag {{ r.result }}">{{ r.result }}</span></div>
+<div class="muted">点検日　{{ r.inspected }}　担当　{{ r.owner }}</div>
+{% if r.notification %}<p class="notice">管理者への通知　{{ r.notification }}</p>{% endif %}
+<h3>所見</h3><p class="notes">{{ r.notes or '記入なし' }}</p>
+{% if r.photo %}<img src="/records/{{ r.id }}/photo" alt="点検写真">{% endif %}
+{% if g.admin %}
+<details><summary>記録を削除</summary><form method="post" action="/records/{{ r.id }}/delete">{{ csrf() }}
+<p>写真を含めて削除します。元に戻せません。</p><button class="danger">削除を確定</button></form></details>
+{% else %}<a class="btn" href="/records/{{ r.id }}/edit">修正する</a>{% endif %}
+{% endif %}</section>{% endif %}
+</main></html>
